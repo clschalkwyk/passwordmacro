@@ -26,7 +26,8 @@ public sealed class HotkeyService : IDisposable
         if (!settings.ShortcutEnabled)
             return true;
 
-        uint modifiers = 0;
+        const uint noRepeat = 0x4000;
+        uint modifiers = noRepeat;
         if (settings.RequireControl) modifiers |= NativeMethods.ModControl;
         if (settings.RequireAlt) modifiers |= NativeMethods.ModAlt;
         if (settings.RequireShift) modifiers |= NativeMethods.ModShift;

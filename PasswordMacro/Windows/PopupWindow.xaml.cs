@@ -13,35 +13,58 @@ public partial class PopupWindow : Window
     private readonly CredentialStore _store;
     private readonly TargetGuard _guard;
     private bool _committing;
+    private bool _closed;
+    private readonly System.Windows.Threading.DispatcherTimer _expiry = new()
+    {
+        Interval = TimeSpan.FromSeconds(30)
+    };
 
     public PopupWindow(IReadOnlyList<PasswordEntry> entries, TargetWindow target,
         CredentialStore store, TargetGuard guard)
     {
         InitializeComponent();
-        _entries = entries;
+        _entries = entries.Where(entry => entry.Allows(target.ProcessName)).ToArray();
+        if (_entries.Count == 0)
+            EmptyText.Text = "No passwords approved for this app";
         _target = target;
         _store = store;
         _guard = guard;
-        TargetText.Text = $"Target: {target.Title}";
+        TargetText.Text = $"{target.ProcessName}.exe   ·   {target.Title}";
+        TargetText.ToolTip = TargetText.Text;
+        _expiry.Tick += (_, _) => Close();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _expiry.Stop();
+        };
         RefreshEntries(string.Empty);
 
         Loaded += (_, _) =>
         {
             var cursor = System.Windows.Forms.Cursor.Position;
-            Left = Math.Max(0, cursor.X - Width / 2);
-            Top = Math.Max(0, cursor.Y - 40);
+            var area = System.Windows.Forms.Screen.FromPoint(cursor).WorkingArea;
+            var transform = PresentationSource.FromVisual(this).CompositionTarget.TransformFromDevice;
+            var origin = transform.Transform(new System.Windows.Point(area.Left, area.Top));
+            var end = transform.Transform(new System.Windows.Point(area.Right, area.Bottom));
+            var point = transform.Transform(new System.Windows.Point(cursor.X, cursor.Y));
+            Left = Math.Clamp(point.X - ActualWidth / 2, origin.X, Math.Max(origin.X, end.X - ActualWidth));
+            Top = Math.Clamp(point.Y - 40, origin.Y, Math.Max(origin.Y, end.Y - ActualHeight));
+            _expiry.Start();
             SearchBox.Focus();
         };
     }
 
     private void RefreshEntries(string query)
     {
-        EntryList.ItemsSource = _entries
-            .Where(entry => entry.Label.Contains(query, StringComparison.CurrentCultureIgnoreCase))
-            .ToArray();
-        EntryList.DisplayMemberPath = nameof(PasswordEntry.Label);
-        if (EntryList.Items.Count > 0)
+        EntryList.ItemsSource = PasswordEntry.Filter(_entries, query);
+        var hasResults = EntryList.Items.Count > 0;
+        TypeButton.IsEnabled = hasResults;
+        EmptyText.Visibility = hasResults ? Visibility.Collapsed : Visibility.Visible;
+        if (hasResults)
+        {
             EntryList.SelectedIndex = 0;
+            EntryList.ScrollIntoView(EntryList.SelectedItem);
+        }
     }
 
     private void SearchBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) =>
@@ -99,28 +122,29 @@ public partial class PopupWindow : Window
             return;
         _committing = true;
 
-        string? secret = null;
         try
         {
-            secret = _store.ReadSecret(entry);
+            Topmost = false;
+            if (!entry.Allows(_target.ProcessName) ||
+                !await WindowsHello.VerifyAsync(this, $"Type a password into {_target.ProcessName}.exe") || _closed)
+                return;
             Hide();
+            // Let Windows return focus naturally. Never pull focus back from another app.
             await Task.Delay(120);
-            if (!_guard.RestoreAndVerify(_target))
-                throw new InvalidOperationException("The original target window could not be restored safely.");
-            await Task.Delay(80);
-            KeyboardTyper.TypeUnicode(secret);
-            Close();
+            if (_closed)
+                return;
+            _guard.VerifyForeground(_target);
+            KeyboardTyper.TypeUnicode(_store.ReadSecret(entry), _guard, _target);
         }
         catch (Exception exception)
         {
-            Show();
             System.Windows.MessageBox.Show(exception.Message, "Password Macro",
                 MessageBoxButton.OK, MessageBoxImage.Error);
-            _committing = false;
         }
         finally
         {
-            secret = null;
+            if (!_closed)
+                Close();
         }
     }
 

@@ -8,6 +8,7 @@ namespace PasswordMacro;
 
 public partial class App : System.Windows.Application
 {
+    internal DeviceVault Vault { get; } = new();
     private readonly CredentialStore _store = new();
     private readonly SettingsStore _settings = new();
     private TargetGuard? _targetGuard;
@@ -73,10 +74,24 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        _popup?.Close();
-        _popup = new PopupWindow(_store.GetEntries(), target, _store, _targetGuard);
-        _popup.Show();
-        _popup.Activate();
+        try
+        {
+            var entries = _store.GetEntries();
+            if (entries.Count == 0)
+            {
+                ShowManager();
+                return;
+            }
+            _popup?.Close();
+            _popup = new PopupWindow(entries, target, _store, _targetGuard);
+            _popup.Closed += (_, _) => _popup = null;
+            _popup.Show();
+            _popup.Activate();
+        }
+        catch (Exception exception)
+        {
+            System.Windows.MessageBox.Show(exception.Message, "Password Macro", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private void ShowManager()
@@ -92,12 +107,15 @@ public partial class App : System.Windows.Application
             _manager.Closed += (_, _) => _manager = null;
         }
 
+        if (_manager.WindowState == WindowState.Minimized)
+            _manager.WindowState = WindowState.Normal;
         _manager.Show();
         _manager.Activate();
     }
 
     private void ApplyHotkey(bool showError)
     {
+        _popup?.Close();
         if (_hotkey is null)
             return;
         if (!_hotkey.Register(_settings.Current) && showError)
@@ -112,6 +130,7 @@ public partial class App : System.Windows.Application
 
     private void UpdateTrayState()
     {
+        _manager?.UpdateShortcutStatus();
         var enabled = _settings.Current.ShortcutEnabled;
         if (_enabledItem is not null)
             _enabledItem.Checked = enabled;
@@ -125,6 +144,7 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Vault.Dispose();
         _hotkey?.Dispose();
         if (_tray is not null)
         {

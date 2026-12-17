@@ -36,27 +36,10 @@ public sealed class TargetGuard
         }
     }
 
-    public bool RestoreAndVerify(TargetWindow target)
+    public void VerifyForeground(TargetWindow target)
     {
-        if (!NativeMethods.IsWindow(target.Handle))
-            return false;
-
-        NativeMethods.GetWindowThreadProcessId(target.Handle, out var processId);
-        if (processId != target.ProcessId)
-            return false;
-
-        try
-        {
-            using var process = Process.GetProcessById(target.ProcessId);
-            if (!IsAllowed(process.ProcessName) ||
-                !process.ProcessName.Equals(target.ProcessName, StringComparison.OrdinalIgnoreCase))
-                return false;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-
-        return NativeMethods.SetForegroundWindow(target.Handle);
+        if (!_settings.Current.ShortcutEnabled || CaptureForeground() != target ||
+            NativeMethods.GetForegroundWindow() != target.Handle)
+            throw new InvalidOperationException("The active window or its title changed. Focus the intended destination and try again.");
     }
 }

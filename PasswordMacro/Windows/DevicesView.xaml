@@ -1,0 +1,35 @@
+<UserControl x:Class="PasswordMacro.Windows.DevicesView"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Loaded="LoadView">
+ <DockPanel Margin="20">
+  <StackPanel DockPanel.Dock="Top">
+   <TextBlock FontSize="20" FontWeight="SemiBold" Text="Share with your devices"/>
+   <TextBlock TextWrapping="Wrap" Margin="0,6,0,12" Text="Start syncing on your private network. Enter the selected PC address and the pairing key on your other device. Keep this app running."/>
+   <WrapPanel>
+    <ComboBox x:Name="Addresses" MinWidth="180" Padding="7" AutomationProperties.Name="PC address"/>
+    <Button x:Name="Start" Margin="8,0" Content="Start sync" Click="Toggle"/>
+   </WrapPanel>
+   <WrapPanel Margin="0,14,0,8">
+    <TextBox x:Name="DeviceName" Width="180" Padding="7" MaxLength="50" AutomationProperties.Name="New device name"/>
+    <Button Content="Pair device" Margin="8,0" Click="Pair"/>
+    <ComboBox x:Name="Devices" MinWidth="160" DisplayMemberPath="Value" SelectedValuePath="Key" Padding="7" SelectionChanged="SelectDevice" AutomationProperties.Name="Paired devices"/>
+    <Button Content="Revoke" Margin="8,0" Click="Revoke"/>
+   </WrapPanel>
+   <TextBlock TextWrapping="Wrap" Margin="0,6,0,10" Text="Checked passwords can be viewed on this device. Windows app limits apply only on Windows. Set an exact Android package or Mac bundle ID to allow autofill. Leave empty for viewing only."/>
+  </StackPanel>
+  <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+   <Button HorizontalAlignment="Left" Content="Save sharing" Click="Publish"/>
+   <TextBlock x:Name="Status" Margin="0,8,0,0" TextWrapping="Wrap"/>
+  </StackPanel>
+  <ListBox x:Name="Rows" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+   <ListBox.ItemTemplate>
+    <DataTemplate>
+     <DockPanel Margin="6">
+      <TextBox DockPanel.Dock="Right" Width="240" Padding="5" Text="{Binding App,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Autofill app ID"/>
+      <CheckBox Content="{Binding Entry.Label}" IsChecked="{Binding Shared}" VerticalAlignment="Center"/>
+     </DockPanel>
+    </DataTemplate>
+   </ListBox.ItemTemplate>
+  </ListBox>
+ </DockPanel>
+</UserControl>

@@ -23,10 +23,16 @@ public sealed class SettingsStore
     {
         Validate(settings);
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        File.WriteAllText(_path, JsonSerializer.Serialize(settings, new JsonSerializerOptions
+        var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
         {
-            WriteIndented = true
-        }));
+            File.WriteAllText(temporary, JsonSerializer.Serialize(settings));
+            File.Move(temporary, _path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
         Current = settings;
     }
 
@@ -36,13 +42,13 @@ public sealed class SettingsStore
         {
             if (!File.Exists(_path))
                 return new AppSettings();
-            var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path)) ?? new AppSettings();
+            var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path)) ?? throw new JsonException();
             Validate(settings);
             return settings;
         }
         catch
         {
-            return new AppSettings();
+            return new AppSettings { ShortcutEnabled = false };
         }
     }
 
@@ -55,13 +61,26 @@ public sealed class SettingsStore
             throw new ArgumentException("The shortcut must include Ctrl, Alt, or Shift.");
 
         settings.ShortcutKey = key;
-        settings.AllowedProcesses = settings.AllowedProcesses
-            .Select(value => Path.GetFileNameWithoutExtension(value.Trim()))
-            .Where(value => value.Length > 0 && value.All(character =>
-                char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.'))
+        settings.AllowedProcesses = NormalizeProcesses(settings.AllowedProcesses);
+    }
+
+    public static List<string> NormalizeProcesses(IEnumerable<string> values)
+    {
+        var processes = values
+            .Select(value => value.Trim())
+            .Where(value => value.Length > 0)
+            .Select(value => value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? value[..^4] : value)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (settings.AllowedProcesses.Count == 0)
+        foreach (var name in processes)
+        {
+            if (name.Length == 0 || name.StartsWith('.') || name.EndsWith('.') ||
+                name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+                name.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_' or '.')))
+                throw new ArgumentException("Enter executable names only, without paths or wildcards.");
+        }
+        if (processes.Count == 0)
             throw new ArgumentException("At least one approved process is required.");
+        return processes;
     }
 }

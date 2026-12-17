@@ -1,21 +1,34 @@
-using System.ComponentModel;
+using System.Windows.Forms;
 using System.Runtime.InteropServices;
 
 namespace PasswordMacro.Services;
 
 public static class KeyboardTyper
 {
-    public static void TypeUnicode(string secret)
+    public static void TypeUnicode(string secret, TargetGuard guard, Models.TargetWindow target)
     {
-        foreach (var character in secret)
+        CredentialStore.ValidatePassword(secret);
+        var inputs = new NativeMethods.Input[secret.Length * 2];
+        try
         {
-            var inputs = new[]
+            for (var index = 0; index < secret.Length; index++)
             {
-                Create(character, NativeMethods.KeyeventfUnicode),
-                Create(character, NativeMethods.KeyeventfUnicode | NativeMethods.KeyeventfKeyup)
-            };
-            if (NativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeMethods.Input>()) != (uint)inputs.Length)
-                throw new Win32Exception(Marshal.GetLastWin32Error());
+                inputs[index * 2] = Create(secret[index], NativeMethods.KeyeventfUnicode);
+                inputs[index * 2 + 1] = Create(secret[index], NativeMethods.KeyeventfUnicode | NativeMethods.KeyeventfKeyup);
+            }
+
+            foreach (var key in new[] { Keys.ControlKey, Keys.Menu, Keys.ShiftKey, Keys.LWin, Keys.RWin })
+                if (NativeMethods.GetAsyncKeyState((int)key) < 0)
+                    throw new InvalidOperationException("Release the modifier keys and try again.");
+
+            guard.VerifyForeground(target);
+            var sent = NativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeMethods.Input>());
+            if (sent != inputs.Length)
+                throw new InvalidOperationException("Windows blocked some or all input. Clear the destination before retrying.");
+        }
+        finally
+        {
+            Array.Clear(inputs);
         }
     }
 
